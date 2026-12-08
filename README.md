@@ -33,7 +33,7 @@ ALLOW=10.0.0.2,10.0.0.3 ./start.sh   # only these clients (IPs or CIDRs); others
   right-click menu can also nest, for touch screens, where tabs can't be dragged.
   In the side bar nested tabs are drawn as a tree (├ └ │); across the top they hang a
   step lower per level. The active tab's whole tree stays lit while other tabs dim.
-- Tabs can be given a colour from the right-click menu (white and black included).
+- Tabs can be given one of xterm's 16 colours from the right-click menu.
   A named tab without one gets an automatic colour from its name, distinct from the
   colours other tabs already show; tabs with the same name share it.
 - The window title is the page's hostname (its first label, or a whole IP) followed by

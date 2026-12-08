@@ -65,14 +65,17 @@
     border: 1px solid var(--accent); border-radius: 3px; padding: 1px 4px; }
   #new { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 0 12px; cursor: pointer; }
   #new:hover { color: var(--fg); }
-  #colors { position: fixed; z-index: 10; display: flex; gap: 6px; padding: 6px;
+  /* Swatches and the automatic button on one row, the nesting actions below. */
+  #colors { position: fixed; z-index: 10; display: grid; grid-template-columns: auto auto;
+    align-items: center; justify-content: start; gap: 6px; padding: 6px;
     background: var(--bar); border: 1px solid #333; border-radius: 6px; box-shadow: 0 4px 12px #000a; }
   #colors[hidden] { display: none; }
   #colors button { width: 18px; height: 18px; padding: 0; border: 1px solid #ffffff33;
     border-radius: 50%; background: var(--swatch); cursor: pointer; }
   #colors button:hover { outline: 2px solid var(--fg); outline-offset: 1px; }
-  #colors { flex-wrap: wrap; max-width: 380px; }
-  #colors .actions { flex-basis: 100%; display: flex; gap: 4px; padding-top: 6px; border-top: 1px solid #333; }
+  #colors .swatches { display: grid; grid-template-columns: repeat(8, 18px); gap: 6px; }
+  #colors button.none { margin-left: 4px; }
+  #colors .actions { grid-column: 1 / -1; display: flex; gap: 4px; padding-top: 6px; border-top: 1px solid #333; }
   #colors .actions button { width: auto; height: auto; padding: 3px 8px; border: 1px solid #333;
     border-radius: 4px; background: var(--tab); color: var(--fg); font: inherit; font-size: 12px; }
   #colors .actions button:hover { outline: 0; background: #2a2a2a; }
@@ -216,10 +219,17 @@ const gearBtn = document.getElementById('gear');
 const grip = document.getElementById('grip');
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const COLORS = ['#e5534b', '#e0823d', '#d4b83a', '#9cbf3b', '#57ab5a', '#3fb39a',
-                '#39c5cf', '#4f8cc9', '#6c6fdc', '#986ee2', '#d55fb4', '#e06c8c'];
-// White and black can be picked from the menu but are never handed out from a name.
-const PICKABLE = [...COLORS, '#e5e5e5', '#000000'];
+// xterm's default 16 colours, offered in the right-click menu as two rows of eight.
+const XTERM = [
+  ['black', '#000000'], ['red', '#cd0000'], ['green', '#00cd00'], ['yellow', '#cdcd00'],
+  ['blue', '#0000ee'], ['magenta', '#cd00cd'], ['cyan', '#00cdcd'], ['white', '#e5e5e5'],
+  ['bright black', '#7f7f7f'], ['bright red', '#ff0000'], ['bright green', '#00ff00'],
+  ['bright yellow', '#ffff00'], ['bright blue', '#5c5cff'], ['bright magenta', '#ff00ff'],
+  ['bright cyan', '#00ffff'], ['bright white', '#ffffff'],
+];
+// Black, white and the greys can be picked but are never handed out from a name:
+// names get the twelve others.
+const COLORS = XTERM.filter((_, i) => i % 8 !== 0 && i % 8 !== 7).map(([, c]) => c);
 
 // Per-browser preferences: tabs are shared by every browser, but where the tab bar
 // goes and how big the text is depend on the screen in front of you.
@@ -870,9 +880,11 @@ function startRename(t) {
 // so every browser shows it.
 function openColors(t) {
   colorMenu.replaceChildren();
-  for (const c of [...PICKABLE, '']) {
+  const swatches = document.createElement('div');
+  swatches.className = 'swatches';
+  for (const [name, c] of [...XTERM.map(([n, c], i) => [`${n} (${i})`, c]), ['', '']]) {
     const b = document.createElement('button');
-    b.title = c || 'Automatic (from the name)';
+    b.title = name || 'Automatic (from the name)';
     if (c) b.style.setProperty('--swatch', c); else b.className = 'none';
     b.addEventListener('click', async () => {
       closeColors();
@@ -880,8 +892,9 @@ function openColors(t) {
       if (r && 'color' in r) t.color = r.color;
       renderBar();
     });
-    colorMenu.appendChild(b);
+    (c ? swatches : colorMenu).appendChild(b);
   }
+  colorMenu.prepend(swatches);
   // Nesting, for touch screens too, where tabs can't be dragged.
   const actions = document.createElement('div');
   actions.className = 'actions';
