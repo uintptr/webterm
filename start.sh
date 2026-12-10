@@ -4,5 +4,4 @@
 #   PORT=8000 ./start.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-[[ -d node_modules ]] || npm install --no-fund --no-audit
 exec ./server.py

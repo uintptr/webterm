@@ -5,7 +5,7 @@ Tabbed web terminal: xterm.js in the browser, one dtach session per tab.
 ![Tabs nested in the side bar, with fastfetch on macOS in the active tab](docs/screenshot.png)
 
 ```sh
-npm ci                      # once: xterm.js, served to the browser from node_modules
+npm ci                      # xterm.js, served from node_modules; the server reruns it when package.json moves on
 ./start.sh                  # http://<this-host>:7682 on every interface
 BIND=127.0.0.1 ./start.sh   # localhost only (PORT=… to change the port)
 ALLOW=10.0.0.2,10.0.0.3 ./start.sh   # only these clients (IPs or CIDRs); others get 403

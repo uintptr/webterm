@@ -480,9 +480,41 @@ async def stop_hubs(app: web.Application) -> None:
         await hub.shutdown()
 
 
-def main() -> None:
+def stale_packages() -> list[str]:
+    """The browser packages in package.json that node_modules lacks, or has at another version."""
+    wanted = json.loads((ROOT / "package.json").read_text())["dependencies"]
+    stale = []
+    for name, version in wanted.items():
+        try:
+            have = json.loads((ROOT / "node_modules" / name / "package.json").read_text())["version"]
+        except (OSError, ValueError, KeyError):
+            have = None
+        if have != version:
+            stale.append(name)
+    return stale
+
+
+def install_packages() -> None:
+    """Bring node_modules up to date with package.json. A checkout pulled after a package
+    was added otherwise keeps serving the old set, and the page quietly does without it:
+    that is how emoji came to show only their left half after the Unicode 11 addon."""
+    stale = stale_packages()
+    if not stale:
+        return
+    npm = shutil.which("npm")
+    if npm:
+        print(f"node_modules is out of date ({', '.join(stale)}): running npm ci", flush=True)
+        subprocess.run([npm, "ci", "--no-fund", "--no-audit"], cwd=ROOT, check=False)
+        stale = stale_packages()
     if not (XTERM / "xterm").is_dir():
         sys.exit(f"xterm.js is missing: run `npm ci` in {ROOT}")
+    if stale:
+        print(f"warning: node_modules is out of date ({', '.join(stale)}): run `npm ci` in {ROOT}",
+              file=sys.stderr, flush=True)
+
+
+def main() -> None:
+    install_packages()
     if DTACH is None:
         sys.exit("dtach is missing: install it (e.g. `apt install dtach` or `brew install dtach`)")
     SESSIONS.mkdir(exist_ok=True)
