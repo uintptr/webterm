@@ -204,7 +204,7 @@
 
 <script src="/vendor/xterm/lib/xterm.js"></script>
 <script src="/vendor/addon-fit/lib/addon-fit.js"></script>
-<script src="/vendor/addon-unicode11/lib/addon-unicode11.js"></script>
+<script src="/static/vendor/addon-unicode11.js"></script>
 <script>
 const bar = document.getElementById('bar');
 const newBtn = document.getElementById('new');
@@ -513,14 +513,9 @@ function ensureTerm(t) {
   t.fit = new FitAddon.FitAddon();
   t.term.loadAddon(t.fit);
   // The default Unicode 6 tables make emoji one cell wide, so only their left half shows.
-  // Guarded so a checkout that hasn't re-run npm since this addon was added still works;
-  // the server runs npm ci at startup when node_modules is behind package.json.
-  if (window.Unicode11Addon) {
-    t.term.loadAddon(new Unicode11Addon.Unicode11Addon());
-    t.term.unicode.activeVersion = '11';
-  } else {
-    console.warn('xterm-web: Unicode 11 addon not loaded, so emoji are cut in half; restart the server to install it');
-  }
+  // The addon is kept in static/ rather than node_modules, so a stale npm install can't drop it.
+  t.term.loadAddon(new Unicode11Addon.Unicode11Addon());
+  t.term.unicode.activeVersion = '11';
   t.term.open(t.pane);
   t.term.attachCustomKeyEventHandler(e => shortcut(e) && optionSymbol(t, e));
   t.term.onData(d => send(t, new TextEncoder().encode(d)));
