@@ -36,6 +36,9 @@ ALLOW=10.0.0.2,10.0.0.3 ./start.sh   # only these clients (IPs or CIDRs); others
 - Tabs can be given one of xterm's 16 colours from the right-click menu.
   A named tab without one gets an automatic colour from its name, distinct from the
   colours other tabs already show; tabs with the same name share it.
+- A tab that hasn't been named shows the title its programs last set (OSC 0 or 2),
+  as tracked by the server, so tabs not yet opened in this browser have it too. A name
+  given by renaming wins; clearing it brings the title back. Titles don't pick colours.
 - The window title is the page's hostname (its first label, or a whole IP) followed by
   the active tab's name, so windows on different hosts are told apart.
 - Selecting text with the mouse copies it to the clipboard. Over plain http this

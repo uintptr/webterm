@@ -40,6 +40,8 @@ DTACH = shutil.which("dtach")
 SHELL = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/bash"
 TAB_ID = re.compile(r"^[0-9a-z]{1,32}$")
 COLOR = re.compile(r"^#[0-9a-f]{6}$")
+# OSC 0 or 2, "set the window title", ended by BEL or ST.
+TITLE = re.compile(rb"\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)")
 
 
 def git_commit() -> str:
@@ -160,8 +162,10 @@ def list_tabs() -> list[dict[str, str]]:
         if not is_alive(sock):
             forget(tab_id)
             continue
+        hub = Hub.hubs.get(tab_id)
         tabs[tab_id] = {"id": tab_id,
                         "name": read_meta(name_path(tab_id)),
+                        "title": hub.title if hub else "",
                         "color": read_meta(color_path(tab_id))}
     order, parents = read_order()
     # Tabs missing from the saved order (new ones) go last, in creation order.
@@ -240,6 +244,9 @@ class Hub:
         # ws -> queue of outgoing bytes; None means the session ended.
         self.viewers: dict[web.WebSocketResponse, asyncio.Queue[bytes | None]] = {}
         self.size = (80, 24)
+        # The last title the tab's programs set, shown for tabs the user hasn't named.
+        self.title = ""
+        self._title_tail = b""  # a title sequence cut off at the end of the last read
         self.master, slave = os.openpty()
         set_winsize(self.master, *self.size)
         # preexec_fn is the only way subprocess offers to set a controlling tty, and the
@@ -263,6 +270,7 @@ class Hub:
         if not data:
             self._ended()
             return
+        self._find_title(data)
         self.history += data
         if len(self.history) > self.HISTORY:
             # Drop the oldest output, cutting at a line break so the replay doesn't
@@ -271,6 +279,18 @@ class Hub:
             del self.history[: cut + 1 if cut >= 0 else len(self.history) - self.HISTORY]
         for queue in self.viewers.values():
             queue.put_nowait(data)
+
+    def _find_title(self, data: bytes) -> None:
+        buf = self._title_tail + data
+        end = 0
+        for m in TITLE.finditer(buf):
+            self.title = m.group(1).decode("utf-8", "replace").strip()[:256]
+            end = m.end()
+        # Keep an unfinished sequence for the next read, unless it has run on too long to be one.
+        start = buf.rfind(b"\x1b]", end)
+        if start < 0 and buf.endswith(b"\x1b"):
+            start = len(buf) - 1
+        self._title_tail = buf[start:] if start >= 0 and len(buf) - start < 1024 else b""
 
     def _ended(self) -> None:
         # The dtach client exited on its own: the session's shell is gone.

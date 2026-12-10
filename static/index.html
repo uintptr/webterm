@@ -309,7 +309,7 @@ function resizeBar(e) {
   grip.addEventListener('lostpointercapture', end, { once: true });
 }
 
-// id -> { id, name, color, parent, tabEl, pane, term, fit, ws, retry }
+// id -> { id, name, title, color, parent, tabEl, pane, term, fit, ws, retry }
 const tabs = new Map();
 // Depth first: every tab comes after its parent, followed by its own children.
 let order = [];
@@ -419,7 +419,7 @@ function autoColors(named) {
 }
 
 function label(t) {
-  return t.name || `Tab ${order.indexOf(t.id) + 1}`;
+  return t.name || t.title || `Tab ${order.indexOf(t.id) + 1}`;
 }
 
 function renderBar() {
@@ -475,8 +475,8 @@ function renderBar() {
   document.title = hostname ? `${hostname} ${title}` : title;
 }
 
-function makeTab({ id, name, color, parent }) {
-  const t = { id, name, color, parent: parent || '', term: null };
+function makeTab({ id, name, title, color, parent }) {
+  const t = { id, name, title: title || '', color, parent: parent || '', term: null };
   const el = document.createElement('div');
   el.className = 'tab';
   el.title = 'Drag to move (onto a tab to nest it), double-click to rename, right-click for colour and nesting';
@@ -521,6 +521,11 @@ function ensureTerm(t) {
   t.term.onData(d => send(t, new TextEncoder().encode(d)));
   t.term.onBinary(d => send(t, Uint8Array.from(d, c => c.charCodeAt(0))));
   t.term.onResize(({ cols, rows }) => sendResize(t, cols, rows));
+  // The server tracks titles too, for tabs with no terminal here yet; this is just sooner.
+  t.term.onTitleChange(title => {
+    title = title.trim();
+    if (title !== t.title) { t.title = title; renderBar(); }
+  });
   // Copy on select. Done on mouseup rather than onSelectionChange: the fallback in
   // copyText only works while the browser still counts the click as user activation.
   // The mouseup is caught on the document, as xterm does, because a drag often ends
@@ -1026,6 +1031,7 @@ async function sync() {
     const known = tabs.has(info.id);
     const t = tabs.get(info.id) || makeTab(info);
     t.name = info.name;
+    t.title = info.title || '';
     t.color = info.color || '';
     if (current || !known) t.parent = info.parent || '';
   }
