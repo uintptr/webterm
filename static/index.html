@@ -100,6 +100,8 @@
   #settings select, #settings input { font: inherit; color: var(--fg); background: #000;
     border: 1px solid #333; border-radius: 4px; padding: 3px 6px; width: 90px;
     box-sizing: border-box; }
+  #settings input[type=checkbox] { width: auto; margin: 0; accent-color: var(--accent); }
+  #settings label:has(:disabled) { opacity: .5; }
   #status { margin-left: auto; align-self: center; padding: 0 12px; color: var(--muted); white-space: nowrap; }
   #info { display: flex; align-items: center; flex: none; }
   #commit { padding: 0 4px 0 0; color: var(--muted); white-space: nowrap;
@@ -197,6 +199,12 @@
     <label>Font size
       <input name="fontSize" type="number" min="8" max="32" step="1">
     </label>
+    <label>Widen side bar for long titles
+      <input name="autoWidth" type="checkbox">
+    </label>
+    <label>Up to (pixels)
+      <input name="autoWidthMax" type="number" min="100" max="800" step="1">
+    </label>
     <div class="buttons"><button value="ok">Done</button></div>
   </form>
 </dialog>
@@ -238,8 +246,11 @@ const SETTINGS_KEY = 'xterm-web.settings';
 // Judged by the screen's short side, so turning the phone doesn't flip it; tablets
 // are wider than 600px and keep the sidebar.
 const isPhone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
-const DEFAULTS = { tabs: isPhone ? 'top' : 'left', fontSize: 13, sidebarWidth: 180 };
+// autoWidth: whether the sidebar widens by itself to fit a tab's new label, and autoWidthMax
+// how far; see fitLabels().
+const DEFAULTS = { tabs: isPhone ? 'top' : 'left', fontSize: 13, sidebarWidth: 180, autoWidth: true, autoWidthMax: 360 };
 const SIDEBAR_MIN = 100, SIDEBAR_MAX = 800;
+const isSidebarWidth = n => Number.isInteger(n) && n >= SIDEBAR_MIN && n <= SIDEBAR_MAX;
 let settings = loadSettings();
 
 function loadSettings() {
@@ -248,8 +259,9 @@ function loadSettings() {
   return {
     tabs: s.tabs === 'top' || s.tabs === 'left' ? s.tabs : DEFAULTS.tabs,
     fontSize: Number.isInteger(s.fontSize) && s.fontSize >= 8 && s.fontSize <= 32 ? s.fontSize : DEFAULTS.fontSize,
-    sidebarWidth: Number.isInteger(s.sidebarWidth) && s.sidebarWidth >= SIDEBAR_MIN && s.sidebarWidth <= SIDEBAR_MAX
-      ? s.sidebarWidth : DEFAULTS.sidebarWidth,
+    sidebarWidth: isSidebarWidth(s.sidebarWidth) ? s.sidebarWidth : DEFAULTS.sidebarWidth,
+    autoWidth: typeof s.autoWidth === 'boolean' ? s.autoWidth : DEFAULTS.autoWidth,
+    autoWidthMax: isSidebarWidth(s.autoWidthMax) ? s.autoWidthMax : DEFAULTS.autoWidthMax,
   };
 }
 
@@ -266,19 +278,41 @@ function openSettings() {
   const f = settingsDlg.querySelector('form');
   f.tabs.value = settings.tabs;
   f.fontSize.value = settings.fontSize;
+  f.autoWidth.checked = settings.autoWidth;
+  f.autoWidthMax.value = settings.autoWidthMax;
+  disableSettings();
   settingsDlg.showModal();
 }
 
+// Grey out the settings that do nothing with the others as they are.
+function disableSettings() {
+  const f = settingsDlg.querySelector('form');
+  f.autoWidth.disabled = settings.tabs !== 'left';
+  f.autoWidthMax.disabled = settings.tabs !== 'left' || !settings.autoWidth;
+}
+
 function changeSetting(e) {
-  const { name, value } = e.target;
+  const { name, value, checked } = e.target;
   if (name === 'tabs') settings.tabs = value;
   if (name === 'fontSize') {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 8 || n > 32) return;  // mid-edit, e.g. "1" on the way to "14"
     settings.fontSize = n;
   }
+  if (name === 'autoWidth') settings.autoWidth = checked;
+  if (name === 'autoWidthMax') {
+    const n = Number(value);
+    if (!isSidebarWidth(n)) return;  // mid-edit too
+    settings.autoWidthMax = n;
+  }
   saveSettings();
   applySettings();
+  disableSettings();
+  // Show what the change does, with the labels there are now.
+  if (name === 'autoWidth' || name === 'autoWidthMax') {
+    for (const id of order) relabelled.add(id);
+    fitLabels();
+  }
 }
 
 function saveSettings() {
@@ -307,6 +341,37 @@ function resizeBar(e) {
   };
   grip.addEventListener('pointermove', move);
   grip.addEventListener('lostpointercapture', end, { once: true });
+}
+
+// Tabs whose label has changed, by a rename (here or in another browser) or a new title
+// from the terminal, that fitLabels() has yet to look at.
+const relabelled = new Set();
+
+// Widen the sidebar when a tab's new label is cut off in it, unless that is turned off in
+// the settings. Only a new label (or changing those settings) does this, and only ever
+// wider, so a width set by dragging stays until then. Left for when the window has focus:
+// the terminal is resized too, and with it the pty every browser shares.
+// Across the top each tab is as wide as its own label, so there is nothing to do.
+function fitLabels() {
+  if (!relabelled.size || !document.hasFocus()) return;
+  let cut = 0;
+  const text = document.createRange();
+  if (settings.autoWidth && settings.tabs === 'left' && !document.body.classList.contains('resizing-bar')) {
+    for (const id of relabelled) {
+      const lab = tabs.get(id)?.tabEl.querySelector('.label');
+      if (!lab) continue;
+      // Not scrollWidth, which is rounded: a fraction of a pixel is enough for an ellipsis.
+      text.selectNodeContents(lab);
+      cut = Math.max(cut, Math.ceil(text.getBoundingClientRect().width - lab.getBoundingClientRect().width));
+    }
+  }
+  relabelled.clear();
+  if (!cut) return;
+  const width = Math.min(settings.sidebarWidth + cut, settings.autoWidthMax, window.innerWidth - 200);
+  if (width <= settings.sidebarWidth) return;
+  settings.sidebarWidth = width;
+  document.body.style.setProperty('--sidebar-width', width + 'px');
+  saveSettings();
 }
 
 // id -> { id, name, title, color, parent, tabEl, pane, term, fit, ws, retry }
@@ -497,6 +562,14 @@ function makeTab({ id, name, title, color, parent }) {
   return t;
 }
 
+function setTitle(t, title) {
+  if (title === t.title) return;
+  t.title = title;
+  if (!t.name) relabelled.add(t.id);
+  renderBar();
+  fitLabels();
+}
+
 // Terminals are created on first view and kept alive while hidden, so switching
 // tabs keeps their scrollback for as long as the page is open.
 function ensureTerm(t) {
@@ -523,8 +596,8 @@ function ensureTerm(t) {
   t.term.onResize(({ cols, rows }) => sendResize(t, cols, rows));
   // The server tracks titles too, for tabs with no terminal here yet; this is just sooner.
   t.term.onTitleChange(title => {
-    title = title.trim();
-    if (title !== t.title) { t.title = title; renderBar(); }
+    t.termTitle = title.trim();
+    if (!t.replaying) setTitle(t, t.termTitle);
   });
   // Copy on select. Done on mouseup rather than onSelectionChange: the fallback in
   // copyText only works while the browser still counts the click as user activation.
@@ -589,12 +662,24 @@ function connect(t) {
     t.retry = 0;
     // The server replays the tab's recent output first; start from a clean screen.
     t.term.reset();
+    t.replaying = true;
+    t.termTitle = null;
     if (t.id === activeId) {
       t.fit.fit();
       sendResize(t, t.term.cols, t.term.rows);
     }
   };
-  ws.onmessage = e => t.term.write(new Uint8Array(e.data));
+  let first = true;
+  ws.onmessage = e => {
+    // The replay is the first message. It goes through every title the tab has had, so
+    // only the one it ends on is shown.
+    const replay = first;
+    first = false;
+    t.term.write(new Uint8Array(e.data), replay ? () => {
+      t.replaying = false;
+      if (t.termTitle !== null) setTitle(t, t.termTitle);
+    } : undefined);
+  };
   ws.onclose = e => {
     if (t.ws !== ws || !tabs.has(t.id)) return;
     if (e.code === 4000) { removeTab(t.id); return; }  // shell exited
@@ -863,9 +948,10 @@ function startRename(t) {
     input.replaceWith(span);
     if (save && input.value.trim() !== t.name) {
       const r = await api('/' + t.id, { method: 'PATCH', body: JSON.stringify({ name: input.value }) }).catch(() => null);
-      if (r) t.name = r.name;
+      if (r) { t.name = r.name; relabelled.add(t.id); }
     }
     renderBar();
+    fitLabels();
     t.term?.focus();
   };
   input.addEventListener('keydown', e => {
@@ -1030,8 +1116,10 @@ async function sync() {
   for (const info of list) {
     const known = tabs.has(info.id);
     const t = tabs.get(info.id) || makeTab(info);
+    const was = t.name || t.title;
     t.name = info.name;
     t.title = info.title || '';
+    if ((t.name || t.title) !== was) relabelled.add(t.id);
     t.color = info.color || '';
     if (current || !known) t.parent = info.parent || '';
   }
@@ -1043,6 +1131,7 @@ async function sync() {
     activate(order.includes(saved) ? saved : visibleOrder()[0]);
   }
   renderBar();
+  fitLabels();
 }
 
 newBtn.addEventListener('click', newTab);
@@ -1070,6 +1159,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => activeId && tabs.get(activeId)?.fit?.fit()).observe(terms);
 window.addEventListener('focus', () => {
+  fitLabels();
   const t = activeId && tabs.get(activeId);
   if (t?.term) sendResize(t, t.term.cols, t.term.rows);
 });
