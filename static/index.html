@@ -151,7 +151,8 @@
     border-top: 1px solid #000; }
 
   /* Drag the sidebar's edge to resize it. The grab area straddles the border, wider
-     than it looks so it is easy to hit; double-click puts the default width back. */
+     than it looks so it is easy to hit; double-click puts the default width back, or
+     more if the tabs need it. */
   #grip { display: none; }
   body.tabs-left #grip { display: block; flex: none; position: relative; z-index: 5; width: 9px;
     margin: 0 -5px 0 -4px; cursor: col-resize; touch-action: none; }
@@ -246,9 +247,10 @@ const SETTINGS_KEY = 'xterm-web.settings';
 // Judged by the screen's short side, so turning the phone doesn't flip it; tablets
 // are wider than 600px and keep the sidebar.
 const isPhone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
-// autoWidth: whether the sidebar widens by itself to fit a tab's new label, and autoWidthMax
-// how far; see fitLabels().
-const DEFAULTS = { tabs: isPhone ? 'top' : 'left', fontSize: 13, sidebarWidth: 180, autoWidth: true, autoWidthMax: 360 };
+// autoWidth: whether the sidebar widens by itself to fit the tabs' labels, and autoWidthMax
+// how far. sidebarHeld: it was dragged narrower than that, so leave it. See fitLabels().
+const DEFAULTS = { tabs: isPhone ? 'top' : 'left', fontSize: 13, sidebarWidth: 180, sidebarHeld: false,
+  autoWidth: true, autoWidthMax: 360 };
 const SIDEBAR_MIN = 100, SIDEBAR_MAX = 800;
 const isSidebarWidth = n => Number.isInteger(n) && n >= SIDEBAR_MIN && n <= SIDEBAR_MAX;
 let settings = loadSettings();
@@ -260,6 +262,7 @@ function loadSettings() {
     tabs: s.tabs === 'top' || s.tabs === 'left' ? s.tabs : DEFAULTS.tabs,
     fontSize: Number.isInteger(s.fontSize) && s.fontSize >= 8 && s.fontSize <= 32 ? s.fontSize : DEFAULTS.fontSize,
     sidebarWidth: isSidebarWidth(s.sidebarWidth) ? s.sidebarWidth : DEFAULTS.sidebarWidth,
+    sidebarHeld: s.sidebarHeld === true,
     autoWidth: typeof s.autoWidth === 'boolean' ? s.autoWidth : DEFAULTS.autoWidth,
     autoWidthMax: isSidebarWidth(s.autoWidthMax) ? s.autoWidthMax : DEFAULTS.autoWidthMax,
   };
@@ -299,20 +302,18 @@ function changeSetting(e) {
     if (!Number.isInteger(n) || n < 8 || n > 32) return;  // mid-edit, e.g. "1" on the way to "14"
     settings.fontSize = n;
   }
-  if (name === 'autoWidth') settings.autoWidth = checked;
+  // Either of these puts an end to a width held by dragging, to show what the change does.
+  if (name === 'autoWidth') { settings.autoWidth = checked; settings.sidebarHeld = false; }
   if (name === 'autoWidthMax') {
     const n = Number(value);
     if (!isSidebarWidth(n)) return;  // mid-edit too
     settings.autoWidthMax = n;
+    settings.sidebarHeld = false;
   }
   saveSettings();
   applySettings();
   disableSettings();
-  // Show what the change does, with the labels there are now.
-  if (name === 'autoWidth' || name === 'autoWidthMax') {
-    for (const id of order) relabelled.add(id);
-    fitLabels();
-  }
+  fitLabels();
 }
 
 function saveSettings() {
@@ -336,6 +337,8 @@ function resizeBar(e) {
   const end = () => {
     grip.removeEventListener('pointermove', move);
     document.body.classList.remove('resizing-bar');
+    relabelled.clear();
+    settings.sidebarHeld = settings.sidebarWidth < settings.autoWidthMax && labelsCut(order) > 0;
     saveSettings();
     tabs.get(activeId)?.term?.focus();
   };
@@ -343,38 +346,43 @@ function resizeBar(e) {
   grip.addEventListener('lostpointercapture', end, { once: true });
 }
 
-// Tabs whose label has changed, by a rename (here or in another browser) or a new title
-// from the terminal, that fitLabels() has yet to look at.
-const relabelled = new Set();
-
-// Widen the sidebar when a tab's new label is cut off in it, unless that is turned off in
-// the settings. Only a new label (or changing those settings) does this, and only ever
-// wider, so a width set by dragging stays until then. Left for when the window has focus:
-// the terminal is resized too, and with it the pty every browser shares.
-// Across the top each tab is as wide as its own label, so there is nothing to do.
-function fitLabels() {
-  if (!relabelled.size || !document.hasFocus()) return;
+// How many pixels are missing to show the labels of these tabs in full. Tabs folded away
+// or in the middle of a rename have no label to measure.
+function labelsCut(ids) {
   let cut = 0;
   const text = document.createRange();
-  if (settings.autoWidth && settings.tabs === 'left' && !document.body.classList.contains('resizing-bar')) {
-    for (const id of relabelled) {
-      const lab = tabs.get(id)?.tabEl.querySelector('.label');
-      if (!lab) continue;
-      // Not scrollWidth, which is rounded: a fraction of a pixel is enough for an ellipsis.
-      text.selectNodeContents(lab);
-      cut = Math.max(cut, Math.ceil(text.getBoundingClientRect().width - lab.getBoundingClientRect().width));
-    }
+  for (const id of ids) {
+    const t = tabs.get(id);
+    const lab = t?.tabEl.querySelector('.label');
+    if (!lab || t.tabEl.hidden) continue;
+    // Not scrollWidth, which is rounded: a fraction of a pixel is enough for an ellipsis.
+    text.selectNodeContents(lab);
+    cut = Math.max(cut, Math.ceil(text.getBoundingClientRect().width - lab.getBoundingClientRect().width));
   }
-  relabelled.clear();
-  if (!cut) return;
-  const width = Math.min(settings.sidebarWidth + cut, settings.autoWidthMax, window.innerWidth - 200);
+  return cut;
+}
+
+// Tabs with a new label, or nested deeper, since the sidebar was dragged narrower than the
+// labels need. That width holds until one of these doesn't fit.
+const relabelled = new Set();
+
+// Keep the sidebar wide enough for every label on show, unless that is turned off in the
+// settings or it was dragged narrower. It never gets narrower by itself. Left for when the
+// window has focus: the terminal is resized too, and with it the pty every browser shares.
+// Across the top each tab is as wide as its own label, so there is nothing to do.
+function fitLabels() {
+  if (!settings.autoWidth || settings.tabs !== 'left' || !document.hasFocus()
+    || document.body.classList.contains('resizing-bar')) return;
+  if (settings.sidebarHeld && !labelsCut(relabelled)) return;
+  const width = Math.min(settings.sidebarWidth + labelsCut(order), settings.autoWidthMax, window.innerWidth - 200);
   if (width <= settings.sidebarWidth) return;
+  settings.sidebarHeld = false;
   settings.sidebarWidth = width;
   document.body.style.setProperty('--sidebar-width', width + 'px');
   saveSettings();
 }
 
-// id -> { id, name, title, color, parent, tabEl, pane, term, fit, ws, retry }
+// id -> { id, name, title, color, parent, depth, tabEl, pane, term, fit, ws, retry }
 const tabs = new Map();
 // Depth first: every tab comes after its parent, followed by its own children.
 let order = [];
@@ -508,7 +516,10 @@ function renderBar() {
     t.tabEl.classList.toggle('parent', parent);
     t.tabEl.classList.toggle('child', !!t.parent);
     t.tabEl.classList.toggle('kin', id !== activeId && rootOf(id) === activeRoot && hasChildren(activeRoot));
-    t.tabEl.style.setProperty('--depth', depth(id));
+    const d = depth(id);
+    if (d > t.depth) relabelled.add(id);
+    t.depth = d;
+    t.tabEl.style.setProperty('--depth', d);
     t.tabEl.hidden = isHidden(id);
     const twisty = t.tabEl.querySelector('.twisty');
     twisty.textContent = folded ? '▸' : '▾';
@@ -538,6 +549,7 @@ function renderBar() {
   const active = tabs.get(activeId);
   const title = active ? label(active) : 'xterm-web';
   document.title = hostname ? `${hostname} ${title}` : title;
+  fitLabels();
 }
 
 function makeTab({ id, name, title, color, parent }) {
@@ -567,7 +579,6 @@ function setTitle(t, title) {
   t.title = title;
   if (!t.name) relabelled.add(t.id);
   renderBar();
-  fitLabels();
 }
 
 // Terminals are created on first view and kept alive while hidden, so switching
@@ -951,7 +962,6 @@ function startRename(t) {
       if (r) { t.name = r.name; relabelled.add(t.id); }
     }
     renderBar();
-    fitLabels();
     t.term?.focus();
   };
   input.addEventListener('keydown', e => {
@@ -1131,7 +1141,6 @@ async function sync() {
     activate(order.includes(saved) ? saved : visibleOrder()[0]);
   }
   renderBar();
-  fitLabels();
 }
 
 newBtn.addEventListener('click', newTab);
@@ -1139,8 +1148,10 @@ gearBtn.addEventListener('click', openSettings);
 grip.addEventListener('pointerdown', resizeBar);
 grip.addEventListener('dblclick', () => {
   settings.sidebarWidth = DEFAULTS.sidebarWidth;
+  settings.sidebarHeld = false;
+  document.body.style.setProperty('--sidebar-width', settings.sidebarWidth + 'px');
+  fitLabels();
   saveSettings();
-  applySettings();
 });
 settingsDlg.addEventListener('input', changeSetting);
 settingsDlg.addEventListener('close', () => tabs.get(activeId)?.term?.focus());

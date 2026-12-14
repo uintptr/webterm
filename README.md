@@ -52,10 +52,11 @@ ALLOW=10.0.0.2,10.0.0.3 ./start.sh   # only these clients (IPs or CIDRs); others
   has changed since the server started (a restart is needed; page changes only need a
   reload), and a ⚙ for settings: the tab bar down the left side (the default; on
   phones, the top) or across the top, and the font size. The side bar's width is set
-  by dragging its edge (double-click it for the default). It also widens by itself when
-  a tab gets a name or title too long for it, up to 360px; the settings can change that
-  limit or turn it off. These are kept per browser (localStorage), unlike tabs,
-  since they depend on the screen.
+  by dragging its edge (double-click it for the default, or as much wider as the tabs
+  need). It also widens by itself to show the tabs' names and titles in full, up to 360px;
+  the settings can change that limit or turn it off. Dragged narrower than that, it stays
+  so until a tab that changes or is nested deeper doesn't fit. These are kept per browser
+  (localStorage), unlike tabs, since they depend on the screen.
 - From a local terminal: `dtach -a sessions/<id>.sock -r winch` (detach with `Ctrl \`).
 
 ## Keys
